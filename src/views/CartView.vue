@@ -1,12 +1,44 @@
 <script setup>
+import { ref } from 'vue'
+import axios from 'axios'
 import { useCarritoStore } from '../stores/carrito'
+import PedidoEstado from '../components/PedidoEstado.vue'
 
 const carrito = useCarritoStore()
 
-const finalizarCompra = () => {
-  alert('Compra realizada correctamente')
+const nombreCliente = ref('Cliente Demo')
+const emailCliente = ref('julimm66@gmail.com')
+const pedidoId = ref(null)
+const procesando = ref(false)
+const mensaje = ref('')
 
-  carrito.vaciar()
+const finalizarCompra = async () => {
+  if (carrito.items.length === 0) return
+
+  procesando.value = true
+  mensaje.value = 'Procesando pedido...'
+
+  try {
+    const respuesta = await axios.post('http://127.0.0.1:8000/api/pedidos', {
+      nombre_cliente: nombreCliente.value,
+      email_cliente: emailCliente.value,
+      items: carrito.items.map((producto) => ({
+        producto_id: producto.id,
+        cantidad: producto.cantidad,
+      })),
+    })
+
+    pedidoId.value = respuesta.data.pedido_id
+    mensaje.value = 'Pedido creado. El correo se está enviando...'
+
+    carrito.vaciar()
+
+    localStorage.setItem('productos_actualizados', Date.now())
+  } catch (error) {
+    mensaje.value = 'Error al crear el pedido'
+  } finally {
+    procesando.value = false
+  }
 }
 
 const vaciarCarrito = () => {
@@ -20,7 +52,6 @@ const vaciarCarrito = () => {
 
 <template>
   <main class="container">
-
     <div class="cart-header">
       <div>
         <h1>🛒 Carrito de compras</h1>
@@ -33,19 +64,31 @@ const vaciarCarrito = () => {
       </div>
     </div>
 
-    <div v-if="carrito.items.length === 0" class="empty-cart">
+    <div class="datos-cliente">
+      <h2>Datos del cliente</h2>
+
+      <input v-model="nombreCliente" type="text" placeholder="Nombre del cliente" />
+
+      <input v-model="emailCliente" type="email" placeholder="Correo del cliente" />
+    </div>
+
+    <p v-if="mensaje" class="mensaje">
+      {{ mensaje }}
+    </p>
+
+    <PedidoEstado v-if="pedidoId" :pedido-id="pedidoId" />
+
+    <div v-if="carrito.items.length === 0 && !pedidoId" class="empty-cart">
       <h2>Tu carrito está vacío</h2>
       <p>Agrega productos desde el catálogo.</p>
     </div>
 
-    <div v-else>
-
+    <div v-else-if="carrito.items.length > 0">
       <div
         class="card producto-card"
         v-for="producto in carrito.items"
         :key="producto.id"
       >
-
         <img
           :src="producto.imagen_url || '/img/placeholder.png'"
           :alt="producto.nombre"
@@ -62,21 +105,13 @@ const vaciarCarrito = () => {
 
           <p class="subtotal">
             Subtotal:
-            <strong>
-              ${{ producto.precio * producto.cantidad }}
-            </strong>
+            <strong>${{ producto.precio * producto.cantidad }}</strong>
           </p>
 
           <div class="acciones">
-
             <button
               class="cantidad-btn"
-              @click="
-                carrito.cambiarCantidad(
-                  producto.id,
-                  producto.cantidad - 1
-                )
-              "
+              @click="carrito.cambiarCantidad(producto.id, producto.cantidad - 1)"
             >
               -
             </button>
@@ -87,42 +122,28 @@ const vaciarCarrito = () => {
 
             <button
               class="cantidad-btn"
-              @click="
-                carrito.cambiarCantidad(
-                  producto.id,
-                  producto.cantidad + 1
-                )
-              "
+              @click="carrito.cambiarCantidad(producto.id, producto.cantidad + 1)"
             >
               +
             </button>
 
-            <button
-              class="eliminar"
-              @click="carrito.quitar(producto.id)"
-            >
+            <button class="eliminar" @click="carrito.quitar(producto.id)">
               Eliminar
             </button>
-
           </div>
         </div>
-
       </div>
 
       <div class="acciones-finales">
-
         <button class="vaciar" @click="vaciarCarrito">
           Vaciar carrito
         </button>
 
-        <button class="comprar" @click="finalizarCompra">
-          Finalizar compra
+        <button class="comprar" :disabled="procesando" @click="finalizarCompra">
+          {{ procesando ? 'Procesando...' : 'Finalizar compra' }}
         </button>
-
       </div>
-
     </div>
-
   </main>
 </template>
 
@@ -155,6 +176,27 @@ const vaciarCarrito = () => {
 
 .total-box h2 {
   margin: 8px 0 0;
+}
+
+.datos-cliente {
+  background: white;
+  padding: 22px;
+  border-radius: 18px;
+  margin-bottom: 20px;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
+}
+
+.datos-cliente input {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.mensaje {
+  background: #ecfdf5;
+  color: #166534;
+  padding: 14px;
+  border-radius: 14px;
+  font-weight: bold;
 }
 
 .empty-cart {
@@ -217,10 +259,6 @@ const vaciarCarrito = () => {
   background: #dc2626;
 }
 
-.eliminar:hover {
-  background: #b91c1c;
-}
-
 .acciones-finales {
   display: flex;
   justify-content: flex-end;
@@ -230,10 +268,6 @@ const vaciarCarrito = () => {
 
 .vaciar {
   background: #475569;
-}
-
-.vaciar:hover {
-  background: #334155;
 }
 
 .comprar {

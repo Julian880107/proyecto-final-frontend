@@ -1,21 +1,66 @@
 <script setup>
-import { reactive, ref } from 'vue'
+import { ref, onMounted } from 'vue'
+
 import axios from 'axios'
 
-const form = reactive({
-  nombre: '',
-  descripcion: '',
-  precio: '',
-  stock: '',
-})
+import { useForm } from 'vee-validate'
+
+import { productoSchema } from '../../schemas/productoSchema'
+
+import InputField from '../../components/InputField.vue'
+
+const categorias = ref([])
 
 const imagen = ref(null)
+
 const preview = ref(null)
 
 const mensaje = ref('')
+
 const cargando = ref(false)
 
+const erroresLaravel = ref({})
+
+const {
+  values,
+  errors,
+  handleSubmit,
+  defineField,
+  resetForm,
+} = useForm({
+  validationSchema: productoSchema,
+})
+
+const [nombre] = defineField('nombre')
+
+const [descripcion] = defineField('descripcion')
+
+const [precio] = defineField('precio')
+
+const [stock] = defineField('stock')
+
+const [categoria_id] = defineField('categoria_id')
+
+const cargarCategorias = async () => {
+
+  try {
+
+    const respuesta = await axios.get(
+      'http://127.0.0.1:8000/api/categorias'
+    )
+
+    categorias.value = respuesta.data
+
+  } catch (error) {
+
+    mensaje.value = 'Error al cargar categorías'
+
+  }
+
+}
+
 const onImageChange = (e) => {
+
   const file = e.target.files[0]
 
   if (!file) return
@@ -23,37 +68,33 @@ const onImageChange = (e) => {
   imagen.value = file
 
   preview.value = URL.createObjectURL(file)
+
 }
 
-const guardar = async () => {
-
-  if (
-    !form.nombre ||
-    !form.precio ||
-    !form.stock
-  ) {
-    mensaje.value = 'Completa todos los campos obligatorios'
-
-    setTimeout(() => {
-      mensaje.value = ''
-    }, 3000)
-
-    return
-  }
+const guardar = handleSubmit(async () => {
 
   cargando.value = true
+
+  erroresLaravel.value = {}
 
   try {
 
     const fd = new FormData()
 
-    fd.append('nombre', form.nombre)
-    fd.append('descripcion', form.descripcion)
-    fd.append('precio', form.precio)
-    fd.append('stock', form.stock)
+    fd.append('nombre', values.nombre)
+
+    fd.append('descripcion', values.descripcion || '')
+
+    fd.append('precio', values.precio)
+
+    fd.append('stock', values.stock)
+
+    fd.append('categoria_id', values.categoria_id || '')
 
     if (imagen.value) {
+
       fd.append('imagen', imagen.value)
+
     }
 
     await axios.post(
@@ -68,41 +109,73 @@ const guardar = async () => {
 
     mensaje.value = 'Producto guardado correctamente'
 
-    form.nombre = ''
-    form.descripcion = ''
-    form.precio = ''
-    form.stock = ''
+    resetForm()
 
     imagen.value = null
+
     preview.value = null
 
   } catch (error) {
 
-    mensaje.value = 'Error al guardar producto'
+    console.log(error.response)
+
+    if (error.response?.status === 422) {
+
+      erroresLaravel.value = error.response.data.errors
+
+      mensaje.value = 'Errores de validación'
+
+    } else {
+
+      mensaje.value =
+        error.response?.data?.message ||
+        'Error al guardar producto'
+
+    }
 
   } finally {
 
     cargando.value = false
 
     setTimeout(() => {
+
       mensaje.value = ''
+
     }, 3000)
+
   }
-}
+
+})
+
+onMounted(() => {
+
+  cargarCategorias()
+
+})
 </script>
 
 <template>
   <main>
 
     <div class="page-header">
+
       <div>
+
         <h1>➕ Nuevo Producto</h1>
-        <p>Registra productos con imagen para mostrarlos en el catálogo.</p>
+
+        <p>
+          Registra productos con imagen y categoría.
+        </p>
+
       </div>
 
-      <RouterLink to="/admin/productos" class="volver">
+      <RouterLink
+        to="/admin/productos"
+        class="volver"
+      >
         Ver productos
       </RouterLink>
+
     </div>
 
     <div class="form-card">
@@ -118,55 +191,110 @@ const guardar = async () => {
 
         <form @submit.prevent="guardar">
 
-          <label>Nombre del producto</label>
-          <input
-            v-model="form.nombre"
-            type="text"
+          <InputField
+            v-model="nombre"
+            label="Nombre del producto"
             placeholder="Ejemplo: iPhone 15 Pro"
+            :error="
+              errors.nombre ||
+              erroresLaravel.nombre?.[0]
+            "
           />
 
           <label>Descripción</label>
+
           <textarea
-            v-model="form.descripcion"
-            placeholder="Escribe una descripción breve del producto"
+            v-model="descripcion"
             rows="5"
+            placeholder="Descripción breve"
           ></textarea>
+
+          <span
+            v-if="erroresLaravel.descripcion"
+            class="error-msg"
+          >
+            {{ erroresLaravel.descripcion[0] }}
+          </span>
 
           <div class="two-columns">
 
-            <div>
-              <label>Precio</label>
-              <input
-                v-model="form.precio"
-                type="number"
-                placeholder="Ejemplo: 15000"
-              />
-            </div>
+            <InputField
+              v-model="precio"
+              type="number"
+              label="Precio"
+              placeholder="15000"
+              :error="
+                errors.precio ||
+                erroresLaravel.precio?.[0]
+              "
+            />
 
-            <div>
-              <label>Stock</label>
-              <input
-                v-model="form.stock"
-                type="number"
-                placeholder="Ejemplo: 10"
-              />
-            </div>
+            <InputField
+              v-model="stock"
+              type="number"
+              label="Stock"
+              placeholder="10"
+              :error="
+                errors.stock ||
+                erroresLaravel.stock?.[0]
+              "
+            />
 
           </div>
+
+          <label>Categoría</label>
+
+          <select v-model="categoria_id">
+
+            <option value="">
+              Sin categoría
+            </option>
+
+            <option
+              v-for="cat in categorias"
+              :key="cat.id"
+              :value="cat.id"
+            >
+              {{ cat.nombre }}
+            </option>
+
+          </select>
+
+          <span
+            v-if="erroresLaravel.categoria_id"
+            class="error-msg"
+          >
+            {{ erroresLaravel.categoria_id[0] }}
+          </span>
 
           <label>Imagen del producto</label>
 
           <div class="upload-box">
+
             <input
               type="file"
               accept="image/*"
               @change="onImageChange"
             />
 
-            <p>Formatos recomendados: JPG, PNG o WEBP</p>
+            <p>
+              Formatos: JPG, PNG, WEBP
+            </p>
+
           </div>
 
-          <button type="submit" :disabled="cargando" class="guardar-btn">
+          <span
+            v-if="erroresLaravel.imagen"
+            class="error-msg"
+          >
+            {{ erroresLaravel.imagen[0] }}
+          </span>
+
+          <button
+            type="submit"
+            :disabled="cargando"
+            class="guardar-btn"
+          >
 
             <template v-if="cargando">
               Guardando...
@@ -191,20 +319,39 @@ const guardar = async () => {
           <img
             v-if="preview"
             :src="preview"
-            alt="Preview"
             class="preview-img"
           />
 
-          <div v-else class="preview-placeholder">
+          <div
+            v-else
+            class="preview-placeholder"
+          >
             📷
-            <span>Selecciona una imagen</span>
+
+            <span>
+              Selecciona una imagen
+            </span>
+
           </div>
 
           <div class="preview-info">
-            <h3>{{ form.nombre || 'Nombre del producto' }}</h3>
-            <p>{{ form.descripcion || 'Descripción del producto' }}</p>
-            <strong>${{ form.precio || '0.00' }}</strong>
-            <small>Stock: {{ form.stock || 0 }}</small>
+
+            <h3>
+              {{ values.nombre || 'Nombre del producto' }}
+            </h3>
+
+            <p>
+              {{ values.descripcion || 'Descripción del producto' }}
+            </p>
+
+            <strong>
+              ${{ values.precio || '0.00' }}
+            </strong>
+
+            <small>
+              Stock: {{ values.stock || 0 }}
+            </small>
+
           </div>
 
         </div>
@@ -257,11 +404,10 @@ const guardar = async () => {
   box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
 }
 
-label {
-  display: block;
-  font-weight: bold;
-  color: #0f172a;
-  margin-top: 14px;
+textarea,
+select {
+  width: 100%;
+  margin-top: 10px;
 }
 
 .two-columns {
@@ -278,11 +424,6 @@ label {
   margin-top: 10px;
 }
 
-.upload-box p {
-  color: #64748b;
-  font-size: 14px;
-}
-
 .guardar-btn {
   width: 100%;
   margin-top: 18px;
@@ -296,10 +437,6 @@ label {
   padding: 12px;
   border-radius: 14px;
   font-weight: bold;
-}
-
-.preview-section h2 {
-  margin-top: 0;
 }
 
 .preview-card {
@@ -335,14 +472,6 @@ label {
   padding: 20px;
 }
 
-.preview-info h3 {
-  margin-top: 0;
-}
-
-.preview-info p {
-  color: #64748b;
-}
-
 .preview-info strong {
   display: block;
   color: #0f766e;
@@ -350,11 +479,16 @@ label {
   margin-bottom: 8px;
 }
 
-.preview-info small {
-  color: #475569;
+.error-msg {
+  display: block;
+  margin-top: 6px;
+  color: #dc2626;
+  font-size: 14px;
+  font-weight: bold;
 }
 
 @media (max-width: 900px) {
+
   .form-card {
     grid-template-columns: 1fr;
   }
